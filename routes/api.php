@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\GuideController;
 use App\Http\Controllers\Api\SimaksiController;
 use Illuminate\Support\Facades\Route;
 
@@ -50,5 +51,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/reports/summary', [SimaksiController::class, 'reportSummary']);
     Route::get('/reports/export', [SimaksiController::class, 'reportExport']);
     Route::get('/reports/export.csv', [SimaksiController::class, 'reportExport']);
+    Route::post('/guides', [GuideController::class, 'store']);
+    Route::match(['put', 'patch'], '/guides/{id}', [GuideController::class, 'update'])->whereNumber('id');
+    Route::delete('/guides/{id}', [GuideController::class, 'destroy'])->whereNumber('id');
     Route::get('/users', fn() => \App\Models\User::all());
 });
