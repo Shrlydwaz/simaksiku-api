@@ -35,6 +35,8 @@ class DatabaseSeeder extends Seeder
             );
         }
 
+        $this->seedAdmin();
+
         $mountains = [
             [
                 'name' => 'Gunung Gede',
@@ -216,5 +218,28 @@ class DatabaseSeeder extends Seeder
             }
             DB::table('announcements')->updateOrInsert(['title' => $row['title']], $row);
         }
+    }
+
+    private function seedAdmin(): void
+    {
+        $email = config('admin.email');
+        $password = config('admin.password');
+
+        if (!Schema::hasTable('users') || !$email || !$password) {
+            $this->command?->warn('ADMIN_EMAIL / ADMIN_PASSWORD belum diset, seeder admin dilewati.');
+            return;
+        }
+
+        $data = [
+            'name' => config('admin.name'),
+            'password' => Hash::make($password),
+            'updated_at' => now(),
+            'created_at' => now(),
+        ];
+        if (Schema::hasColumn('users', 'role')) {
+            $data['role'] = 'admin';
+        }
+
+        DB::table('users')->updateOrInsert(['email' => $email], $data);
     }
 }
