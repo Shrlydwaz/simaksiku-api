@@ -47,5 +47,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/blacklist', fn() => app(SimaksiController::class)->simpleList('blacklist'));
     Route::get('/ecotrack', fn() => app(SimaksiController::class)->simpleList('trash_declarations'));
     Route::get('/audit-logs', fn() => app(SimaksiController::class)->simpleList('audit_logs'));
+    Route::get('/reports/summary', [SimaksiController::class, 'reportSummary']);
+    Route::get('/reports/export', [SimaksiController::class, 'reportExport']);
+    Route::get('/reports/export.csv', [SimaksiController::class, 'reportExport']);
     Route::get('/users', fn() => \App\Models\User::all());
 });
