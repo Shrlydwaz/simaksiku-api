@@ -181,28 +181,54 @@ class SimaksiController extends Controller
             ? DB::table('tariff_components')->get()
             : collect();
 
-        $perPersonPerDay = 0;
+        $qty = $hikers * $days;
+        $lineItems = [];
         foreach ($components as $comp) {
+            if (isset($comp->active) && !$comp->active) {
+                continue;
+            }
             $rate = (float) ($comp->amount ?? $comp->price ?? $comp->tariff ?? 0);
-            $perPersonPerDay += $rate;
+            if ($rate <= 0) {
+                continue;
+            }
+            $lineItems[] = [
+                'id' => $comp->id ?? null,
+                'name' => $comp->name ?? 'Komponen tarif',
+                'unit' => $comp->unit ?? 'per_orang_per_hari',
+                'rate' => $rate,
+                'quantity' => $qty,
+                'amount' => $rate * $qty,
+            ];
         }
 
-        if ($perPersonPerDay <= 0 && Schema::hasTable('tariff_rules')) {
-            $rule = DB::table('tariff_rules')->first();
-            $perPersonPerDay = (float) ($rule->amount ?? $rule->price ?? $rule->base_tariff ?? 15000);
+        if (!$lineItems) {
+            $rate = 0;
+            $name = 'Tarif masuk';
+            if (Schema::hasTable('tariff_rules')) {
+                $rule = DB::table('tariff_rules')->where('active', true)->first() ?? DB::table('tariff_rules')->first();
+                $rate = (float) ($rule->amount ?? $rule->price ?? $rule->base_tariff ?? 0);
+                $name = $rule->name ?? $name;
+            }
+            $rate = $rate > 0 ? $rate : 15000;
+            $lineItems[] = [
+                'id' => null, 'name' => $name, 'unit' => 'per_orang_per_hari',
+                'rate' => $rate, 'quantity' => $qty, 'amount' => $rate * $qty,
+            ];
         }
 
-        if ($perPersonPerDay <= 0) {
-            $perPersonPerDay = 15000;
-        }
+        $perPersonPerDay = array_sum(array_column($lineItems, 'rate'));
+        $total = array_sum(array_column($lineItems, 'amount'));
 
-        $total = $perPersonPerDay * $hikers * $days;
-
+        // lineItems (camelCase) dipakai BookingPage.tsx; line_items untuk konsumen snake_case.
         return response()->json([
             'days' => $days,
             'hikers' => $hikers,
             'rate_per_person_per_day' => $perPersonPerDay,
+            'lineItems' => $lineItems,
+            'line_items' => $lineItems,
+            'subtotal' => $total,
             'total' => $total,
+            'totalAmount' => $total,
         ]);
     }
 

@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\Api\AdminResourceController;
 use App\Http\Controllers\Api\GuideController;
+use App\Http\Controllers\Api\HealthDeclarationController;
 use App\Http\Controllers\Api\SimaksiController;
 use Illuminate\Support\Facades\Route;
 
@@ -55,5 +57,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/guides', [GuideController::class, 'store']);
     Route::match(['put', 'patch'], '/guides/{id}', [GuideController::class, 'update'])->whereNumber('id');
     Route::delete('/guides/{id}', [GuideController::class, 'destroy'])->whereNumber('id');
+    // Deklarasi kesehatan
+    Route::get('/health-declarations/queue', [HealthDeclarationController::class, 'queue']);
+    Route::post('/health-declarations', [HealthDeclarationController::class, 'store']);
+    Route::match(['put', 'patch'], '/health-declarations/{id}/review', [HealthDeclarationController::class, 'review'])->whereNumber('id');
+
+    // CRUD admin/officer untuk data master (GET tetap lewat endpoint yang sudah ada)
+    $adminResources = 'mountains|trails|tariff-rules|tariff-components|announcements|trail-closures|blacklist|incidents';
+    Route::post('/{resource}', [AdminResourceController::class, 'store'])->where('resource', $adminResources);
+    Route::match(['put', 'patch'], '/{resource}/{id}', [AdminResourceController::class, 'update'])
+        ->where(['resource' => $adminResources, 'id' => '[0-9]+']);
+    Route::delete('/{resource}/{id}', [AdminResourceController::class, 'destroy'])
+        ->where(['resource' => $adminResources, 'id' => '[0-9]+']);
+
     Route::get('/users', fn() => \App\Models\User::all());
 });
