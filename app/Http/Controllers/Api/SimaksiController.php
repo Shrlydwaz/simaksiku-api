@@ -401,4 +401,88 @@ class SimaksiController extends Controller
             'message' => 'Check-out berhasil.',
         ]);
     }
+
+    private function reportBookingsQuery(Request $request)
+    {
+        $query = DB::table('bookings');
+        $user = $request->user();
+
+        // Non-admin/officer hanya melihat booking miliknya sendiri.
+        if ($user && !in_array($user->role ?? 'user', ['admin', 'officer'], true)) {
+            $query->where('user_id', $user->id);
+        }
+        if ($request->filled('from')) {
+            $query->whereDate('hiking_date', '>=', $request->input('from'));
+        }
+        if ($request->filled('to')) {
+            $query->whereDate('hiking_date', '<=', $request->input('to'));
+        }
+        if ($request->filled('mountain_id')) {
+            $query->where('mountain_id', $request->input('mountain_id'));
+        }
+
+        return $query;
+    }
+
+    public function reportSummary(Request $request)
+    {
+        $empty = [
+            'total_bookings' => 0,
+            'total_hikers' => 0,
+            'total_revenue' => 0,
+            'paid_bookings' => 0,
+            'by_status' => [],
+            'by_mountain' => [],
+            'by_month' => [],
+        ];
+        if (!Schema::hasTable('bookings')) {
+            return response()->json($empty);
+        }
+
+        $rows = $this->reportBookingsQuery($request)->get();
+        $paid = $rows->where('payment_status', 'paid');
+        $mountains = Schema::hasTable('mountains')
+            ? DB::table('mountains')->pluck('name', 'id')
+            : collect();
+
+        return response()->json([
+            'total_bookings' => $rows->count(),
+            'total_hikers' => (int) $rows->sum('group_size'),
+            'total_revenue' => (float) $paid->sum('total_amount'),
+            'paid_bookings' => $paid->count(),
+            'by_status' => $rows->groupBy('status')->map->count(),
+            'by_mountain' => $rows->groupBy('mountain_id')->map(fn($g, $id) => [
+                'mountain_id' => $id,
+                'mountain' => $mountains[$id] ?? null,
+                'bookings' => $g->count(),
+                'hikers' => (int) $g->sum('group_size'),
+            ])->values(),
+            'by_month' => $rows->filter(fn($r) => $r->hiking_date)
+                ->groupBy(fn($r) => substr($r->hiking_date, 0, 7))
+                ->map(fn($g) => ['bookings' => $g->count(), 'hikers' => (int) $g->sum('group_size')])
+                ->sortKeys(),
+        ]);
+    }
+
+    public function reportExport(Request $request)
+    {
+        $columns = ['booking_code', 'user_id', 'mountain_id', 'trail_id', 'hiking_date',
+            'duration_days', 'group_size', 'total_amount', 'status', 'payment_status', 'paid_at', 'created_at'];
+        $rows = Schema::hasTable('bookings')
+            ? $this->reportBookingsQuery($request)->orderBy('id')->get()
+            : collect();
+
+        return response()->streamDownload(function () use ($columns, $rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $columns);
+            foreach ($rows as $row) {
+                // Cegah CSV formula injection pada nilai teks.
+                fputcsv($out, array_map(function ($c) use ($row) {
+                    $v = $row->{$c} ?? '';
+                    return is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v;
+                }, $columns));
+            }
+            fclose($out);
+        }, 'laporan-booking-' . date('Ymd') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
 }
