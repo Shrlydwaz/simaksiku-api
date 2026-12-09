@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+vendor
+node_modules
+simaksiku-api
+base_tariff
+storage/logs/*
+bootstrap/cache/*.php
