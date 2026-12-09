@@ -485,4 +485,60 @@ class SimaksiController extends Controller
             fclose($out);
         }, 'laporan-booking-' . date('Ymd') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
+
+    /**
+     * Segmen jalur diturunkan dari trail_points yang berurutan (order_no) pada tiap jalur:
+     * satu segmen = dua pos berurutan. Tidak ada tabel trail_segments terpisah.
+     */
+    public function trailSegments(Request $request)
+    {
+        if (!Schema::hasTable('trail_points') || !Schema::hasTable('trails')) {
+            return response()->json([]);
+        }
+
+        $trails = DB::table('trails');
+        if ($request->filled('mountain_id')) {
+            $trails->where('mountain_id', $request->query('mountain_id'));
+        }
+        if ($request->filled('trail_id')) {
+            $trails->where('id', $request->query('trail_id'));
+        }
+        $trails = $trails->get()->keyBy('id');
+        if ($trails->isEmpty()) {
+            return response()->json([]);
+        }
+
+        $points = DB::table('trail_points')
+            ->whereIn('trail_id', $trails->keys())
+            ->orderBy('trail_id')->orderBy('order_no')->orderBy('id')
+            ->get()->groupBy('trail_id');
+
+        $segments = [];
+        foreach ($points as $trailId => $list) {
+            $list = $list->values();
+            for ($i = 0; $i < $list->count() - 1; $i++) {
+                $a = $list[$i];
+                $b = $list[$i + 1];
+                $trail = $trails[$trailId];
+                $segments[] = [
+                    'id' => $trailId . '-' . ($i + 1),
+                    'trail_id' => (int) $trailId,
+                    'mountain_id' => (int) $trail->mountain_id,
+                    'trail_name' => $trail->name,
+                    'order_no' => $i + 1,
+                    'name' => $a->name . ' - ' . $b->name,
+                    'from_point_id' => $a->id,
+                    'from_point' => $a->name,
+                    'to_point_id' => $b->id,
+                    'to_point' => $b->name,
+                    'from_elevation_mdpl' => $a->elevation_mdpl,
+                    'to_elevation_mdpl' => $b->elevation_mdpl,
+                    'elevation_gain_m' => ($a->elevation_mdpl !== null && $b->elevation_mdpl !== null)
+                        ? $b->elevation_mdpl - $a->elevation_mdpl : null,
+                ];
+            }
+        }
+
+        return response()->json($segments);
+    }
 }
