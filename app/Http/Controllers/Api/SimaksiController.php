@@ -323,16 +323,42 @@ class SimaksiController extends Controller
         $va = $b['virtual_account'] ?? (isset($b['id']) ? $this->vaFor((int) $b['id']) : null);
         $tariff ??= $this->computeTariff((int) ($b['duration_days'] ?? 1), (int) ($b['group_size'] ?? 1));
 
+        $method = $b['payment_method'] ?? null;
+        // Referensi QRIS simulasi (belum dari payment gateway).
+        $qris = $code ? 'SIMAKSIKU-QRIS-' . $code : null;
+        $txn = $va;
+
         return array_merge($b, [
             'total_amount' => $total,
             'total' => $total,
             'grand_total' => $total,
+            'amount' => $total,
+            'total_price' => $total,
+            'total_tagihan' => $total,
+            'nominal' => $total,
             'booking_code' => $code,
             'code' => $code,
             'virtual_account' => $va,
             'va_number' => $va,
             'payment_code' => $va,
-            'transaction_id' => $va,
+            'transaction_id' => $txn,
+            'transaction_code' => $txn,
+            'transaction_no' => $txn,
+            'qris_code' => $qris,
+            'qr_string' => $qris,
+            'payment_method' => $method,
+            'payment' => [
+                'method' => $method,
+                'status' => $b['payment_status'] ?? 'unpaid',
+                'amount' => $total,
+                'total' => $total,
+                'virtual_account' => $va,
+                'va_number' => $va,
+                'payment_code' => $va,
+                'transaction_code' => $txn,
+                'qris_code' => $qris,
+                'expires_at' => $b['payment_expires_at'] ?? null,
+            ],
             'lineItems' => $tariff['lineItems'],
             'line_items' => $tariff['lineItems'],
         ]);

@@ -118,7 +118,13 @@ class AdminApiTest extends TestCase
         $this->postJson('/api/tariffs/calculate', ['days' => 2, 'hikers' => 3])
             ->assertOk()->assertJsonCount(1, 'lineItems')->assertJsonPath('total', 90000);
 
-        $res = $this->postJson('/api/bookings', ['group_size' => 2, 'duration_days' => 2, 'total_amount' => 1])->assertCreated();
+        $res = $this->postJson('/api/bookings', ['group_size' => 2, 'duration_days' => 2, 'total_amount' => 1, 'payment_method' => 'QRIS'])->assertCreated();
+        foreach (['amount', 'total_price', 'total_tagihan', 'payment.amount'] as $k) {
+            $res->assertJsonPath($k, 60000);
+        }
+        $res->assertJsonPath('payment_method', 'QRIS')->assertJsonPath('payment.method', 'QRIS');
+        $this->assertNotEmpty($res->json('transaction_code'));
+        $this->assertNotEmpty($res->json('qris_code'));
         $res->assertJsonPath('total_amount', 60000)->assertJsonPath('grand_total', 60000);
         $this->assertNotEmpty($res->json('booking_code'));
         $this->assertSame($res->json('booking_code'), $res->json('code'));
