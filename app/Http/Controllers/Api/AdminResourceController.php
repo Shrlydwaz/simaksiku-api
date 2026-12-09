@@ -52,6 +52,15 @@ class AdminResourceController extends Controller
                 'content' => ['string'],
                 'active' => ['boolean'],
             ], 'required' => ['title', 'content']],
+            'trail-conditions' => ['table' => 'trail_conditions', 'rules' => [
+                'trail_id' => ['integer', Rule::exists('trails', 'id')],
+                'condition_type' => ['string', 'max:50'],
+                'severity' => [Rule::in(['normal', 'waspada', 'bahaya'])],
+                'description' => ['nullable', 'string'],
+                'reported_at' => ['nullable', 'date'],
+                'valid_until' => ['nullable', 'date'],
+                'active' => ['boolean'],
+            ], 'required' => ['trail_id'], 'stamp' => 'reported_by'],
             'trail-closures' => ['table' => 'trail_closures', 'rules' => [
                 'mountain_id' => ['integer', Rule::exists('mountains', 'id')],
                 'trail_id' => ['nullable', 'integer', Rule::exists('trails', 'id')],
@@ -156,6 +165,7 @@ class AdminResourceController extends Controller
                 DB::table('trail_points')->where('trail_id', $id)->delete();
                 DB::table('quotas')->where('trail_id', $id)->delete();
                 DB::table('trail_closures')->where('trail_id', $id)->delete();
+                DB::table('trail_conditions')->where('trail_id', $id)->delete();
                 DB::table('trails')->where('id', $id)->delete();
             });
 

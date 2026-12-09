@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminResourceController;
 use App\Http\Controllers\Api\GuideController;
 use App\Http\Controllers\Api\HealthDeclarationController;
 use App\Http\Controllers\Api\SimaksiController;
+use App\Http\Controllers\Api\TrailConditionController;
 use Illuminate\Support\Facades\Route;
 
 // Fallback supaya request tanpa token mengembalikan JSON 401, bukan error Route [login]
@@ -24,6 +25,8 @@ Route::get('/tariff-components', [SimaksiController::class, 'tariffComponents'])
 Route::post('/tariffs/calculate', [SimaksiController::class, 'calculateTariff']);
 Route::get('/announcements', fn() => app(SimaksiController::class)->simpleList('announcements'));
 Route::get('/reviews', fn() => app(SimaksiController::class)->simpleList('reviews'));
+Route::get('/trail-conditions', [TrailConditionController::class, 'index']);
+Route::get('/trail-conditions/{id}', [TrailConditionController::class, 'show'])->whereNumber('id');
 Route::get('/trail-closures', fn() => app(SimaksiController::class)->simpleList('trail_closures'));
 Route::get('/guides', fn() => app(SimaksiController::class)->simpleList('guides'));
 Route::get('/notifications', fn() => app(SimaksiController::class)->simpleList('notifications'));
@@ -63,7 +66,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::match(['put', 'patch'], '/health-declarations/{id}/review', [HealthDeclarationController::class, 'review'])->whereNumber('id');
 
     // CRUD admin/officer untuk data master (GET tetap lewat endpoint yang sudah ada)
-    $adminResources = 'mountains|trails|tariff-rules|tariff-components|announcements|trail-closures|blacklist|incidents';
+    $adminResources = 'mountains|trails|tariff-rules|tariff-components|announcements|trail-closures|trail-conditions|blacklist|incidents';
     Route::post('/{resource}', [AdminResourceController::class, 'store'])->where('resource', $adminResources);
     Route::match(['put', 'patch'], '/{resource}/{id}', [AdminResourceController::class, 'update'])
         ->where(['resource' => $adminResources, 'id' => '[0-9]+']);
