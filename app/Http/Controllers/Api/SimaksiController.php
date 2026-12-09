@@ -174,8 +174,16 @@ class SimaksiController extends Controller
 
     public function calculateTariff(Request $request)
     {
-        $days = max(1, (int) $request->input('days', $request->input('duration_days', 1)));
-        $hikers = max(1, (int) $request->input('hikers', $request->input('group_size', 1)));
+        return response()->json($this->computeTariff(
+            (int) $request->input('days', $request->input('duration_days', 1)),
+            (int) $request->input('hikers', $request->input('group_size', 1))
+        ));
+    }
+
+    private function computeTariff(int $days, int $hikers): array
+    {
+        $days = max(1, $days);
+        $hikers = max(1, $hikers);
 
         $components = Schema::hasTable('tariff_components')
             ? DB::table('tariff_components')->get()
@@ -220,7 +228,7 @@ class SimaksiController extends Controller
         $total = array_sum(array_column($lineItems, 'amount'));
 
         // lineItems (camelCase) dipakai BookingPage.tsx; line_items untuk konsumen snake_case.
-        return response()->json([
+        return [
             'days' => $days,
             'hikers' => $hikers,
             'rate_per_person_per_day' => $perPersonPerDay,
@@ -229,6 +237,69 @@ class SimaksiController extends Controller
             'subtotal' => $total,
             'total' => $total,
             'totalAmount' => $total,
+        ];
+    }
+
+    private function newBookingCode(): string
+    {
+        do {
+            $code = 'SMK-' . now()->format('ymd') . '-' . strtoupper(Str::random(5));
+        } while (DB::table('bookings')->where('booking_code', $code)->exists());
+
+        return $code;
+    }
+
+    /** Virtual account simulasi: prefix 8808 + id booking 12 digit. Belum terhubung ke payment gateway. */
+    private function vaFor(int $id): string
+    {
+        return '8808' . str_pad((string) $id, 12, '0', STR_PAD_LEFT);
+    }
+
+    /** Booking lama / baru yang belum punya kode atau VA dilengkapi dan disimpan. */
+    private function ensureBookingIdentifiers($booking)
+    {
+        if (!$booking) {
+            return $booking;
+        }
+        $update = [];
+        if (empty($booking->booking_code)) {
+            $update['booking_code'] = $this->newBookingCode();
+        }
+        if (Schema::hasColumn('bookings', 'virtual_account') && empty($booking->virtual_account)) {
+            $update['virtual_account'] = $this->vaFor((int) $booking->id);
+        }
+        if (!is_numeric($booking->total_amount ?? null) || (float) $booking->total_amount <= 0) {
+            $update['total_amount'] = $this->computeTariff((int) ($booking->duration_days ?? 1), (int) ($booking->group_size ?? 1))['total'];
+        }
+        if ($update) {
+            DB::table('bookings')->where('id', $booking->id)->update($update);
+            $booking = DB::table('bookings')->where('id', $booking->id)->first();
+        }
+
+        return $booking;
+    }
+
+    /** Bentuk respons booking yang konsisten: alias kode, VA, dan total (angka). */
+    private function presentBooking($booking, ?array $tariff = null): array
+    {
+        $b = (array) $booking;
+        $total = is_numeric($b['total_amount'] ?? null) ? (float) $b['total_amount'] : 0.0;
+        $code = $b['booking_code'] ?? null;
+        $va = $b['virtual_account'] ?? (isset($b['id']) ? $this->vaFor((int) $b['id']) : null);
+        $tariff ??= $this->computeTariff((int) ($b['duration_days'] ?? 1), (int) ($b['group_size'] ?? 1));
+
+        return array_merge($b, [
+            'total_amount' => $total,
+            'total' => $total,
+            'grand_total' => $total,
+            'booking_code' => $code,
+            'code' => $code,
+            'virtual_account' => $va,
+            'va_number' => $va,
+            'payment_code' => $va,
+            'transaction_id' => $va,
+            'lineItems' => $tariff['lineItems'],
+            'line_items' => $tariff['lineItems'],
         ]);
     }
 
@@ -244,7 +315,7 @@ class SimaksiController extends Controller
             $query->where('user_id', $user->id);
         }
 
-        return response()->json($query->get());
+        return response()->json($query->get()->map(fn($b) => $this->presentBooking($this->ensureBookingIdentifiers($b)))->values());
     }
 
     public function bookingStore(Request $request)
@@ -272,10 +343,25 @@ class SimaksiController extends Controller
             $insertData['updated_at'] = now();
         }
 
-        $id = DB::table('bookings')->insertGetId($insertData);
-        $booking = DB::table('bookings')->where('id', $id)->first();
+        // Total dihitung server dari tarif; nilai dari klien tidak dipercaya.
+        $tariff = $this->computeTariff(
+            (int) ($insertData['duration_days'] ?? 1),
+            (int) ($insertData['group_size'] ?? 1)
+        );
+        $insertData['total_amount'] = $tariff['total'];
+        $insertData['booking_code'] = $this->newBookingCode();
+        if (in_array('payment_status', $columns) && empty($insertData['payment_status'])) {
+            $insertData['payment_status'] = 'unpaid';
+        }
+        if (in_array('payment_expires_at', $columns)) {
+            $minutes = (int) (Schema::hasTable('system_settings') ? DB::table('system_settings')->value('payment_expiry_minutes') : 0);
+            $insertData['payment_expires_at'] = now()->addMinutes($minutes > 0 ? $minutes : 60);
+        }
 
-        return response()->json($booking, 201);
+        $id = DB::table('bookings')->insertGetId($insertData);
+        $booking = $this->ensureBookingIdentifiers(DB::table('bookings')->where('id', $id)->first());
+
+        return response()->json($this->presentBooking($booking, $tariff), 201);
     }
 
     public function bookingShow($id)
@@ -289,7 +375,7 @@ class SimaksiController extends Controller
             return response()->json(['message' => 'Booking tidak ditemukan.'], 404);
         }
 
-        return response()->json($booking);
+        return response()->json($this->presentBooking($this->ensureBookingIdentifiers($booking)));
     }
 
     public function payBooking(Request $request, $id)
@@ -323,7 +409,7 @@ class SimaksiController extends Controller
 
         return response()->json([
             'message' => 'Pembayaran booking berhasil dicatat.',
-            'data' => DB::table('bookings')->where('id', $id)->first(),
+            'data' => $this->presentBooking(DB::table('bookings')->where('id', $id)->first()),
         ]);
     }
 
@@ -352,7 +438,7 @@ class SimaksiController extends Controller
 
         return response()->json([
             'message' => 'Booking berhasil dibatalkan.',
-            'data' => DB::table('bookings')->where('id', $id)->first(),
+            'data' => $this->presentBooking(DB::table('bookings')->where('id', $id)->first()),
         ]);
     }
 
