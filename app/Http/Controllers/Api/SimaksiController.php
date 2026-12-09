@@ -21,121 +21,6 @@ class SimaksiController extends Controller
         return response()->json(DB::table($table)->get());
     }
 
-    /**
-     * Helper generik untuk menyimpan data baru (POST) pada tabel apa pun secara aman
-     */
-    public function genericStore(string $table, Request $request)
-    {
-        if (!Schema::hasTable($table)) {
-            return response()->json(['message' => "Tabel {$table} belum tersedia."], 500);
-        }
-
-        $payload = $request->except(['_token', '_method', 'id']);
-        $columns = Schema::getColumnListing($table);
-
-        if (isset($payload['name']) && !isset($payload['title']) && in_array('title', $columns) && !in_array('name', $columns)) {
-            $payload['title'] = $payload['name'];
-        }
-        if (isset($payload['title']) && !isset($payload['name']) && in_array('name', $columns) && !in_array('title', $columns)) {
-            $payload['name'] = $payload['title'];
-        }
-        if (isset($payload['description']) && !isset($payload['content']) && in_array('content', $columns) && !in_array('description', $columns)) {
-            $payload['content'] = $payload['description'];
-        }
-        if (isset($payload['amount']) && !isset($payload['price']) && in_array('price', $columns) && !in_array('amount', $columns)) {
-            $payload['price'] = $payload['amount'];
-        }
-        if (isset($payload['price']) && !isset($payload['amount']) && in_array('amount', $columns) && !in_array('price', $columns)) {
-            $payload['amount'] = $payload['price'];
-        }
-
-        $insertData = [];
-        foreach ($payload as $key => $val) {
-            if (in_array($key, $columns)) {
-                $insertData[$key] = is_array($val) ? json_encode($val) : $val;
-            }
-        }
-
-        if (in_array('created_at', $columns) && empty($insertData['created_at'])) {
-            $insertData['created_at'] = now();
-        }
-        if (in_array('updated_at', $columns) && empty($insertData['updated_at'])) {
-            $insertData['updated_at'] = now();
-        }
-
-        $id = DB::table($table)->insertGetId($insertData);
-        $record = DB::table($table)->where('id', $id)->first();
-
-        return response()->json($record, 201);
-    }
-
-    /**
-     * Helper generik untuk mengubah data (PUT/PATCH) pada tabel apa pun secara aman
-     */
-    public function genericUpdate(string $table, $id, Request $request)
-    {
-        if (!Schema::hasTable($table)) {
-            return response()->json(['message' => "Tabel {$table} belum tersedia."], 404);
-        }
-
-        $existing = DB::table($table)->where('id', $id)->first();
-        if (!$existing) {
-            return response()->json(['message' => 'Data tidak ditemukan.'], 404);
-        }
-
-        $payload = $request->except(['_token', '_method', 'id']);
-        $columns = Schema::getColumnListing($table);
-
-        if (isset($payload['name']) && !isset($payload['title']) && in_array('title', $columns) && !in_array('name', $columns)) {
-            $payload['title'] = $payload['name'];
-        }
-        if (isset($payload['title']) && !isset($payload['name']) && in_array('name', $columns) && !in_array('title', $columns)) {
-            $payload['name'] = $payload['title'];
-        }
-        if (isset($payload['amount']) && !isset($payload['price']) && in_array('price', $columns) && !in_array('amount', $columns)) {
-            $payload['price'] = $payload['amount'];
-        }
-        if (isset($payload['price']) && !isset($payload['amount']) && in_array('amount', $columns) && !in_array('price', $columns)) {
-            $payload['amount'] = $payload['price'];
-        }
-
-        $updateData = [];
-        foreach ($payload as $key => $val) {
-            if (in_array($key, $columns)) {
-                $updateData[$key] = is_array($val) ? json_encode($val) : $val;
-            }
-        }
-
-        if (in_array('updated_at', $columns)) {
-            $updateData['updated_at'] = now();
-        }
-
-        if (!empty($updateData)) {
-            DB::table($table)->where('id', $id)->update($updateData);
-        }
-
-        return response()->json(DB::table($table)->where('id', $id)->first());
-    }
-
-    /**
-     * Helper generik untuk menghapus data (DELETE)
-     */
-    public function genericDestroy(string $table, $id)
-    {
-        if (!Schema::hasTable($table)) {
-            return response()->json(['message' => "Tabel {$table} belum tersedia."], 404);
-        }
-
-        $existing = DB::table($table)->where('id', $id)->first();
-        if (!$existing) {
-            return response()->json(['message' => 'Data tidak ditemukan.'], 404);
-        }
-
-        DB::table($table)->where('id', $id)->delete();
-
-        return response()->json(['message' => 'Data berhasil dihapus.']);
-    }
-
     public function login(Request $request)
     {
         $data = $request->validate([
@@ -188,51 +73,48 @@ class SimaksiController extends Controller
         return response()->json($request->user());
     }
 
-    private function enrichMountain($mountain)
-    {
-        $arr = (array) $mountain;
-        $id = $arr['id'] ?? null;
-
-        $trails = (Schema::hasTable('trails') && $id && Schema::hasColumn('trails', 'mountain_id'))
-            ? DB::table('trails')->where('mountain_id', $id)->get()
-            : collect();
-
-        $trailCount = $trails->count();
-        $openTrails = $trails->filter(function ($t) {
-            $status = strtolower((string) ($t->status ?? 'open'));
-            return !in_array($status, ['closed', 'tutup', 'inactive']);
-        });
-
-        $dailyQuota = $trails->sum(function ($t) {
-            return (int) ($t->daily_quota ?? $t->quota ?? 0);
-        });
-
-        if ($dailyQuota <= 0) {
-            $dailyQuota = (int) ($arr['daily_quota'] ?? 100);
-        }
-
-        $isClosed = $trailCount > 0
-            ? ($openTrails->count() === 0)
-            : in_array(strtolower((string) ($arr['status'] ?? 'open')), ['closed', 'tutup']);
-
-        $arr['trail_count'] = $trailCount;
-        $arr['open_trail_count'] = $openTrails->count();
-        $arr['daily_quota'] = $dailyQuota;
-        $arr['is_closed'] = $isClosed;
-        $arr['condition_severity'] = $arr['condition_severity'] ?? ($isClosed ? 'high' : 'normal');
-        $arr['trails'] = $trails->values();
-
-        return $arr;
-    }
-
     public function mountains()
     {
         if (!Schema::hasTable('mountains')) {
             return response()->json([]);
         }
 
-        $list = DB::table('mountains')->get()->map(fn($m) => $this->enrichMountain($m));
-        return response()->json($list);
+        return response()->json(DB::table('mountains')->orderBy('id')->get()->map(fn($m) => $this->mountainCard($m))->values());
+    }
+
+    /** Data kartu beranda: baris gunung + ringkasan jalur, penutupan, dan kondisi terkini. */
+    private function mountainCard($m): array
+    {
+        $card = (array) $m;
+        $today = now()->toDateString();
+        $trails = Schema::hasTable('trails') ? DB::table('trails')->where('mountain_id', $m->id)->get() : collect();
+        $trailIds = $trails->pluck('id');
+
+        $closure = Schema::hasTable('trail_closures') && DB::table('trail_closures')
+            ->where('mountain_id', $m->id)->where('active', true)
+            ->whereDate('start_date', '<=', $today)->whereDate('end_date', '>=', $today)
+            ->whereNull('trail_id')->exists();
+
+        $rank = ['normal' => 0, 'waspada' => 1, 'bahaya' => 2];
+        $severity = 'normal';
+        if (Schema::hasTable('trail_conditions') && $trailIds->isNotEmpty()) {
+            $conds = DB::table('trail_conditions')->whereIn('trail_id', $trailIds)->where('active', true)
+                ->where(fn($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', $today))
+                ->pluck('severity');
+            foreach ($conds as $c) {
+                if (($rank[$c] ?? 0) > $rank[$severity]) {
+                    $severity = $c;
+                }
+            }
+        }
+
+        return $card + [
+            'trail_count' => $trails->count(),
+            'open_trail_count' => $trails->where('status', 'buka')->count(),
+            'daily_quota' => (int) $trails->sum('daily_quota'),
+            'is_closed' => $closure || ($m->status ?? 'buka') !== 'buka',
+            'condition_severity' => $severity,
+        ];
     }
 
     public function mountainShow($id)
@@ -246,7 +128,7 @@ class SimaksiController extends Controller
             return response()->json(['message' => 'Gunung tidak ditemukan.'], 404);
         }
 
-        return response()->json($this->enrichMountain($mountain));
+        return response()->json($this->mountainCard($mountain));
     }
 
     public function trails(Request $request)
@@ -256,7 +138,7 @@ class SimaksiController extends Controller
         }
 
         $query = DB::table('trails');
-        if ($request->filled('mountain_id') && Schema::hasColumn('trails', 'mountain_id')) {
+        if ($request->filled('mountain_id')) {
             $query->where('mountain_id', $request->query('mountain_id'));
         }
 
@@ -277,36 +159,6 @@ class SimaksiController extends Controller
         return response()->json($trail);
     }
 
-    public function trailDestroy($id)
-    {
-        if (!Schema::hasTable('trails')) {
-            return response()->json(['message' => 'Jalur tidak ditemukan.'], 404);
-        }
-
-        $trail = DB::table('trails')->where('id', $id)->first();
-        if (!$trail) {
-            return response()->json(['message' => 'Jalur tidak ditemukan.'], 404);
-        }
-
-        if (Schema::hasTable('bookings') && Schema::hasColumn('bookings', 'trail_id')) {
-            $hasBooking = DB::table('bookings')->where('trail_id', $id)->exists();
-            if ($hasBooking) {
-                return response()->json(['message' => 'Jalur sudah memiliki booking dan tidak bisa dihapus.'], 409);
-            }
-        }
-
-        if (Schema::hasTable('trail_points') && Schema::hasColumn('trail_points', 'trail_id')) {
-            DB::table('trail_points')->where('trail_id', $id)->delete();
-        }
-        if (Schema::hasTable('trail_conditions') && Schema::hasColumn('trail_conditions', 'trail_id')) {
-            DB::table('trail_conditions')->where('trail_id', $id)->delete();
-        }
-
-        DB::table('trails')->where('id', $id)->delete();
-
-        return response()->json(['message' => 'Jalur berhasil dihapus.']);
-    }
-
     public function trailPoints(Request $request)
     {
         if (!Schema::hasTable('trail_points')) {
@@ -314,21 +166,7 @@ class SimaksiController extends Controller
         }
 
         $query = DB::table('trail_points');
-        if ($request->filled('trail_id') && Schema::hasColumn('trail_points', 'trail_id')) {
-            $query->where('trail_id', $request->query('trail_id'));
-        }
-
-        return response()->json($query->get());
-    }
-
-    public function trailConditions(Request $request)
-    {
-        if (!Schema::hasTable('trail_conditions')) {
-            return response()->json([]);
-        }
-
-        $query = DB::table('trail_conditions');
-        if ($request->filled('trail_id') && Schema::hasColumn('trail_conditions', 'trail_id')) {
+        if ($request->filled('trail_id')) {
             $query->where('trail_id', $request->query('trail_id'));
         }
 
@@ -351,33 +189,6 @@ class SimaksiController extends Controller
         return response()->json($query->get());
     }
 
-    public function quotaOverrides(Request $request)
-    {
-        $table = Schema::hasTable('quota_overrides') ? 'quota_overrides' : (Schema::hasTable('quotas') ? 'quotas' : null);
-        if (!$table) {
-            return response()->json([]);
-        }
-
-        $query = DB::table($table);
-        foreach (['trail_id', 'mountain_id', 'date'] as $col) {
-            if ($request->filled($col) && Schema::hasColumn($table, $col)) {
-                $query->where($col, $request->query($col));
-            }
-        }
-
-        return response()->json($query->get());
-    }
-
-    public function quotaOverrideStore(Request $request)
-    {
-        $table = Schema::hasTable('quota_overrides') ? 'quota_overrides' : (Schema::hasTable('quotas') ? 'quotas' : null);
-        if (!$table) {
-            return response()->json(['message' => 'Tabel kuota belum tersedia.'], 500);
-        }
-
-        return $this->genericStore($table, $request);
-    }
-
     public function tariffRules()
     {
         if (!Schema::hasTable('tariff_rules')) {
@@ -398,107 +209,159 @@ class SimaksiController extends Controller
 
     public function calculateTariff(Request $request)
     {
-        $days = max(1, (int) $request->input('days', $request->input('duration_days', 1)));
-        $hikers = max(1, (int) $request->input('hikers', $request->input('group_size', count($request->input('hikers_list', [])) ?: 1)));
+        return response()->json($this->computeTariff(
+            (int) $request->input('days', $request->input('duration_days', 1)),
+            (int) $request->input('hikers', $request->input('group_size', 1))
+        ));
+    }
+
+    private function computeTariff(int $days, int $hikers): array
+    {
+        $days = max(1, $days);
+        $hikers = max(1, $hikers);
 
         $components = Schema::hasTable('tariff_components')
             ? DB::table('tariff_components')->get()
             : collect();
 
-        $perPersonPerDay = 0;
+        $qty = $hikers * $days;
         $lineItems = [];
         foreach ($components as $comp) {
-            $rate = (float) ($comp->amount ?? $comp->price ?? $comp->tariff ?? 0);
-            if ($rate > 0) {
-                $perPersonPerDay += $rate;
-                $lineItems[] = [
-                    'name' => $comp->name ?? $comp->title ?? 'Komponen Tarif',
-                    'amount' => $rate * $hikers * $days,
-                ];
+            if (isset($comp->active) && !$comp->active) {
+                continue;
             }
-        }
-
-        if ($perPersonPerDay <= 0 && Schema::hasTable('tariff_rules')) {
-            $rule = DB::table('tariff_rules')->first();
-            $perPersonPerDay = (float) ($rule->amount ?? $rule->price ?? $rule->base_tariff ?? 15000);
-        }
-
-        if ($perPersonPerDay <= 0) {
-            $perPersonPerDay = 15000;
-        }
-
-        $total = (int) round($perPersonPerDay * $hikers * $days);
-
-        if (empty($lineItems)) {
+            $rate = (float) ($comp->amount ?? $comp->price ?? $comp->tariff ?? 0);
+            if ($rate <= 0) {
+                continue;
+            }
             $lineItems[] = [
-                'name' => "Tiket Pendakian ({$hikers} pendaki x {$days} hari)",
-                'amount' => $total,
+                'id' => $comp->id ?? null,
+                'name' => $comp->name ?? 'Komponen tarif',
+                'unit' => $comp->unit ?? 'per_orang_per_hari',
+                'rate' => $rate,
+                'quantity' => $qty,
+                'amount' => $rate * $qty,
             ];
         }
 
-        return response()->json([
+        if (!$lineItems) {
+            $rate = 0;
+            $name = 'Tarif masuk';
+            if (Schema::hasTable('tariff_rules')) {
+                $rule = DB::table('tariff_rules')->where('active', true)->first() ?? DB::table('tariff_rules')->first();
+                $rate = (float) ($rule->amount ?? $rule->price ?? $rule->base_tariff ?? 0);
+                $name = $rule->name ?? $name;
+            }
+            $rate = $rate > 0 ? $rate : 15000;
+            $lineItems[] = [
+                'id' => null, 'name' => $name, 'unit' => 'per_orang_per_hari',
+                'rate' => $rate, 'quantity' => $qty, 'amount' => $rate * $qty,
+            ];
+        }
+
+        $perPersonPerDay = array_sum(array_column($lineItems, 'rate'));
+        $total = array_sum(array_column($lineItems, 'amount'));
+
+        // lineItems (camelCase) dipakai BookingPage.tsx; line_items untuk konsumen snake_case.
+        return [
             'days' => $days,
             'hikers' => $hikers,
             'rate_per_person_per_day' => $perPersonPerDay,
-            'total' => $total,
-            'total_amount' => $total,
-            'grand_total' => $total,
             'lineItems' => $lineItems,
-        ]);
+            'line_items' => $lineItems,
+            'subtotal' => $total,
+            'total' => $total,
+            'totalAmount' => $total,
+        ];
     }
 
-    /**
-     * Normalisasi respons booking agar RpNaN, kode transaksi kosong, dan badgeClass tidak error
-     */
-    private function formatBooking($booking)
+    private function newBookingCode(): string
     {
-        $arr = (array) $booking;
-        $id = (int) ($arr['id'] ?? 0);
+        do {
+            $code = 'SMK-' . now()->format('ymd') . '-' . strtoupper(Str::random(5));
+        } while (DB::table('bookings')->where('booking_code', $code)->exists());
 
-        $code = $arr['booking_code'] ?? $arr['code'] ?? ('SMK-' . date('ymd') . '-' . str_pad((string) $id, 5, '0', STR_PAD_LEFT));
-        $va = $arr['va_number'] ?? $arr['virtual_account'] ?? $arr['payment_code'] ?? $arr['transaction_code'] ?? ('8808' . str_pad((string) $id, 12, '0', STR_PAD_LEFT));
+        return $code;
+    }
 
-        $rawTotal = $arr['total_amount'] ?? $arr['total'] ?? $arr['grand_total'] ?? $arr['amount'] ?? 0;
-        $total = (int) round((float) $rawTotal);
-        if ($total <= 0) {
-            $hikers = max(1, (int) ($arr['group_size'] ?? $arr['hikers'] ?? 1));
-            $days = max(1, (int) ($arr['duration_days'] ?? $arr['days'] ?? 1));
-            $total = 15000 * $hikers * $days;
+    /** Virtual account simulasi: prefix 8808 + id booking 12 digit. Belum terhubung ke payment gateway. */
+    private function vaFor(int $id): string
+    {
+        return '8808' . str_pad((string) $id, 12, '0', STR_PAD_LEFT);
+    }
+
+    /** Booking lama / baru yang belum punya kode atau VA dilengkapi dan disimpan. */
+    private function ensureBookingIdentifiers($booking)
+    {
+        if (!$booking) {
+            return $booking;
+        }
+        $update = [];
+        if (empty($booking->booking_code)) {
+            $update['booking_code'] = $this->newBookingCode();
+        }
+        if (Schema::hasColumn('bookings', 'virtual_account') && empty($booking->virtual_account)) {
+            $update['virtual_account'] = $this->vaFor((int) $booking->id);
+        }
+        if (!is_numeric($booking->total_amount ?? null) || (float) $booking->total_amount <= 0) {
+            $update['total_amount'] = $this->computeTariff((int) ($booking->duration_days ?? 1), (int) ($booking->group_size ?? 1))['total'];
+        }
+        if ($update) {
+            DB::table('bookings')->where('id', $booking->id)->update($update);
+            $booking = DB::table('bookings')->where('id', $booking->id)->first();
         }
 
-        $rawStatus = strtolower(trim((string) ($arr['status'] ?? 'pending_payment')));
-        $statusMap = [
-            'pending' => 'pending_payment',
-            'unpaid' => 'pending_payment',
-            'waiting_payment' => 'pending_payment',
-            'pending_payment' => 'pending_payment',
-            'paid' => 'paid',
-            'confirmed' => 'paid',
-            'approved' => 'paid',
-            'checked_in' => 'checked_in',
-            'completed' => 'completed',
-            'finished' => 'completed',
-            'cancelled' => 'cancelled',
-            'canceled' => 'cancelled',
-            'rejected' => 'cancelled',
-            'expired' => 'expired',
-        ];
-        $normalizedStatus = $statusMap[$rawStatus] ?? 'pending_payment';
+        return $booking;
+    }
 
-        $arr['booking_code'] = $code;
-        $arr['code'] = $code;
-        $arr['status'] = $normalizedStatus;
-        $arr['total'] = $total;
-        $arr['total_amount'] = $total;
-        $arr['grand_total'] = $total;
-        $arr['amount'] = $total;
-        $arr['va_number'] = $va;
-        $arr['virtual_account'] = $va;
-        $arr['transaction_code'] = $va;
-        $arr['payment_code'] = $va;
-        $arr['payment_method'] = $arr['payment_method'] ?? 'QRIS';
+    /** Bentuk respons booking yang konsisten: alias kode, VA, dan total (angka). */
+    private function presentBooking($booking, ?array $tariff = null): array
+    {
+        $b = (array) $booking;
+        $total = is_numeric($b['total_amount'] ?? null) ? (float) $b['total_amount'] : 0.0;
+        $code = $b['booking_code'] ?? null;
+        $va = $b['virtual_account'] ?? (isset($b['id']) ? $this->vaFor((int) $b['id']) : null);
+        $tariff ??= $this->computeTariff((int) ($b['duration_days'] ?? 1), (int) ($b['group_size'] ?? 1));
 
-        return $arr;
+        $method = $b['payment_method'] ?? null;
+        // Referensi QRIS simulasi (belum dari payment gateway).
+        $qris = $code ? 'SIMAKSIKU-QRIS-' . $code : null;
+        $txn = $va;
+
+        return array_merge($b, [
+            'total_amount' => $total,
+            'total' => $total,
+            'grand_total' => $total,
+            'amount' => $total,
+            'total_price' => $total,
+            'total_tagihan' => $total,
+            'nominal' => $total,
+            'booking_code' => $code,
+            'code' => $code,
+            'virtual_account' => $va,
+            'va_number' => $va,
+            'payment_code' => $va,
+            'transaction_id' => $txn,
+            'transaction_code' => $txn,
+            'transaction_no' => $txn,
+            'qris_code' => $qris,
+            'qr_string' => $qris,
+            'payment_method' => $method,
+            'payment' => [
+                'method' => $method,
+                'status' => $b['payment_status'] ?? 'unpaid',
+                'amount' => $total,
+                'total' => $total,
+                'virtual_account' => $va,
+                'va_number' => $va,
+                'payment_code' => $va,
+                'transaction_code' => $txn,
+                'qris_code' => $qris,
+                'expires_at' => $b['payment_expires_at'] ?? null,
+            ],
+            'lineItems' => $tariff['lineItems'],
+            'line_items' => $tariff['lineItems'],
+        ]);
     }
 
     public function bookings(Request $request)
@@ -507,15 +370,13 @@ class SimaksiController extends Controller
             return response()->json([]);
         }
 
-        $query = DB::table('bookings')->orderByDesc('id');
+        $query = DB::table('bookings');
         $user = $request->user();
-        $role = strtolower((string) ($user->role ?? ''));
-
-        if ($user && !in_array($role, ['admin', 'officer', 'pengelola']) && Schema::hasColumn('bookings', 'user_id')) {
+        if ($user && Schema::hasColumn('bookings', 'user_id')) {
             $query->where('user_id', $user->id);
         }
 
-        return response()->json($query->get()->map(fn($b) => $this->formatBooking($b)));
+        return response()->json($query->get()->map(fn($b) => $this->presentBooking($this->ensureBookingIdentifiers($b)))->values());
     }
 
     public function bookingStore(Request $request)
@@ -524,37 +385,18 @@ class SimaksiController extends Controller
             return response()->json(['message' => 'Tabel bookings belum tersedia.'], 500);
         }
 
-        $payload = $request->except(['_token', '_method']);
+        $payload = $request->except(['_token']);
         $user = $request->user();
         if ($user && Schema::hasColumn('bookings', 'user_id') && empty($payload['user_id'])) {
             $payload['user_id'] = $user->id;
         }
 
-        $days = max(1, (int) ($payload['duration_days'] ?? $payload['days'] ?? 1));
-        $hikers = max(1, (int) ($payload['group_size'] ?? $payload['hikers'] ?? (is_array($payload['hikers'] ?? null) ? count($payload['hikers']) : 1)));
-        $calc = $this->calculateTariff(new Request(['days' => $days, 'hikers' => $hikers]))->getData(true);
-        $total = (int) ($payload['total_amount'] ?? $payload['total'] ?? $payload['grand_total'] ?? $calc['total'] ?? 15000);
-        if ($total <= 0) {
-            $total = (int) ($calc['total'] ?? 15000);
-        }
-
-        $code = 'SMK-' . date('ymd') . '-' . strtoupper(Str::random(5));
-        $payload['booking_code'] = $payload['booking_code'] ?? $code;
-        $payload['code'] = $payload['code'] ?? $code;
-        $payload['total'] = $total;
-        $payload['total_amount'] = $total;
-        $payload['grand_total'] = $total;
-        $payload['amount'] = $total;
-        $payload['status'] = 'pending_payment';
-
         $columns = Schema::getColumnListing('bookings');
-        $insertData = [];
-        foreach ($payload as $key => $val) {
-            if (in_array($key, $columns)) {
-                $insertData[$key] = is_array($val) ? json_encode($val) : $val;
-            }
-        }
+        $insertData = array_intersect_key($payload, array_flip($columns));
 
+        if (in_array('status', $columns) && empty($insertData['status'])) {
+            $insertData['status'] = 'pending_payment';
+        }
         if (in_array('created_at', $columns)) {
             $insertData['created_at'] = now();
         }
@@ -562,21 +404,25 @@ class SimaksiController extends Controller
             $insertData['updated_at'] = now();
         }
 
+        // Total dihitung server dari tarif; nilai dari klien tidak dipercaya.
+        $tariff = $this->computeTariff(
+            (int) ($insertData['duration_days'] ?? 1),
+            (int) ($insertData['group_size'] ?? 1)
+        );
+        $insertData['total_amount'] = $tariff['total'];
+        $insertData['booking_code'] = $this->newBookingCode();
+        if (in_array('payment_status', $columns) && empty($insertData['payment_status'])) {
+            $insertData['payment_status'] = 'unpaid';
+        }
+        if (in_array('payment_expires_at', $columns)) {
+            $minutes = (int) (Schema::hasTable('system_settings') ? DB::table('system_settings')->value('payment_expiry_minutes') : 0);
+            $insertData['payment_expires_at'] = now()->addMinutes($minutes > 0 ? $minutes : 60);
+        }
+
         $id = DB::table('bookings')->insertGetId($insertData);
-        $va = '8808' . str_pad((string) $id, 12, '0', STR_PAD_LEFT);
+        $booking = $this->ensureBookingIdentifiers(DB::table('bookings')->where('id', $id)->first());
 
-        $vaUpdate = [];
-        foreach (['va_number', 'virtual_account', 'transaction_code', 'payment_code'] as $col) {
-            if (in_array($col, $columns)) {
-                $vaUpdate[$col] = $va;
-            }
-        }
-        if (!empty($vaUpdate)) {
-            DB::table('bookings')->where('id', $id)->update($vaUpdate);
-        }
-
-        $booking = DB::table('bookings')->where('id', $id)->first();
-        return response()->json($this->formatBooking($booking), 201);
+        return response()->json($this->presentBooking($booking, $tariff), 201);
     }
 
     public function bookingShow($id)
@@ -586,28 +432,11 @@ class SimaksiController extends Controller
         }
 
         $booking = DB::table('bookings')->where('id', $id)->first();
-        if (!$booking && Schema::hasColumn('bookings', 'booking_code')) {
-            $booking = DB::table('bookings')->where('booking_code', $id)->first();
-        }
         if (!$booking) {
             return response()->json(['message' => 'Booking tidak ditemukan.'], 404);
         }
 
-        return response()->json($this->formatBooking($booking));
-    }
-
-    public function bookingUpdate(Request $request, $id)
-    {
-        $res = $this->genericUpdate('bookings', $id, $request);
-        if ($res->getStatusCode() !== 200) {
-            return $res;
-        }
-        return response()->json($this->formatBooking($res->getData(true)));
-    }
-
-    public function bookingDestroy($id)
-    {
-        return $this->genericDestroy('bookings', $id);
+        return response()->json($this->presentBooking($this->ensureBookingIdentifiers($booking)));
     }
 
     public function payBooking(Request $request, $id)
@@ -617,9 +446,6 @@ class SimaksiController extends Controller
         }
 
         $booking = DB::table('bookings')->where('id', $id)->first();
-        if (!$booking && Schema::hasColumn('bookings', 'booking_code')) {
-            $booking = DB::table('bookings')->where('booking_code', $id)->first();
-        }
         if (!$booking) {
             return response()->json(['message' => 'Booking tidak ditemukan.'], 404);
         }
@@ -639,16 +465,13 @@ class SimaksiController extends Controller
         }
 
         if (!empty($update)) {
-            DB::table('bookings')->where('id', $booking->id)->update($update);
+            DB::table('bookings')->where('id', $id)->update($update);
         }
 
-        $updated = DB::table('bookings')->where('id', $booking->id)->first();
-        $formatted = $this->formatBooking($updated);
-
-        return response()->json(array_merge($formatted, [
+        return response()->json([
             'message' => 'Pembayaran booking berhasil dicatat.',
-            'data' => $formatted,
-        ]));
+            'data' => $this->presentBooking(DB::table('bookings')->where('id', $id)->first()),
+        ]);
     }
 
     public function cancelBooking(Request $request, $id)
@@ -674,43 +497,10 @@ class SimaksiController extends Controller
             DB::table('bookings')->where('id', $id)->update($update);
         }
 
-        $formatted = $this->formatBooking(DB::table('bookings')->where('id', $id)->first());
-
-        return response()->json(array_merge($formatted, [
+        return response()->json([
             'message' => 'Booking berhasil dibatalkan.',
-            'data' => $formatted,
-        ]));
-    }
-
-    public function refunds(Request $request)
-    {
-        if (!Schema::hasTable('refunds')) {
-            return response()->json([]);
-        }
-
-        $query = DB::table('refunds')->orderByDesc('id');
-        $user = $request->user();
-        $role = strtolower((string) ($user->role ?? ''));
-
-        if ($user && !in_array($role, ['admin', 'officer', 'pengelola']) && Schema::hasColumn('refunds', 'user_id')) {
-            $query->where('user_id', $user->id);
-        }
-
-        return response()->json($query->get());
-    }
-
-    public function refundStore(Request $request)
-    {
-        if (!Schema::hasTable('refunds')) {
-            return response()->json([
-                'id' => 1,
-                'booking_id' => $request->input('booking_id'),
-                'status' => 'pending',
-                'message' => 'Pengajuan refund dicatat.',
-            ], 201);
-        }
-
-        return $this->genericStore('refunds', $request);
+            'data' => $this->presentBooking(DB::table('bookings')->where('id', $id)->first()),
+        ]);
     }
 
     public function checkins()
@@ -719,7 +509,7 @@ class SimaksiController extends Controller
             return response()->json([]);
         }
 
-        return response()->json(DB::table('checkins')->orderByDesc('id')->get());
+        return response()->json(DB::table('checkins')->get());
     }
 
     public function doCheckin(Request $request)
@@ -785,92 +575,175 @@ class SimaksiController extends Controller
         ]);
     }
 
-    /**
-     * Ringkasan laporan lengkap dengan readiness_distribution dan age_groups agar frontend tidak error
-     */
+    private function reportBookingsQuery(Request $request)
+    {
+        $query = DB::table('bookings');
+        $user = $request->user();
+
+        // Non-admin/officer hanya melihat booking miliknya sendiri.
+        if ($user && !in_array($user->role ?? 'user', ['admin', 'officer'], true)) {
+            $query->where('user_id', $user->id);
+        }
+        if ($request->filled('from')) {
+            $query->whereDate('hiking_date', '>=', $request->input('from'));
+        }
+        if ($request->filled('to')) {
+            $query->whereDate('hiking_date', '<=', $request->input('to'));
+        }
+        if ($request->filled('mountain_id')) {
+            $query->where('mountain_id', $request->input('mountain_id'));
+        }
+
+        return $query;
+    }
+
     public function reportSummary(Request $request)
     {
-        $bookings = Schema::hasTable('bookings') ? DB::table('bookings')->get() : collect();
+        $empty = [
+            'total_bookings' => 0,
+            'total_hikers' => 0,
+            'total_revenue' => 0,
+            'paid_bookings' => 0,
+            'by_status' => [],
+            'by_mountain' => [],
+            'by_month' => [],
+            'readiness_distribution' => ['HIJAU' => 0, 'KUNING' => 0, 'MERAH' => 0],
+        ];
+        if (!Schema::hasTable('bookings')) {
+            return response()->json($empty);
+        }
 
-        $totalBookings = $bookings->count();
-        $paidBookings = $bookings->filter(fn($b) => in_array(strtolower((string) ($b->status ?? '')), ['paid', 'confirmed', 'checked_in', 'completed']));
-        $totalRevenue = (int) $paidBookings->sum(fn($b) => (float) ($b->total_amount ?? $b->total ?? $b->grand_total ?? 0));
-        $totalHikers = (int) $bookings->sum(fn($b) => (int) ($b->group_size ?? $b->hikers ?? 1));
+        $rows = $this->reportBookingsQuery($request)->get();
+        $paid = $rows->where('payment_status', 'paid');
+        $mountains = Schema::hasTable('mountains')
+            ? DB::table('mountains')->pluck('name', 'id')
+            : collect();
 
-        $hijau = 0;
-        $kuning = 0;
-        $merah = 0;
-        if (Schema::hasTable('health_declarations')) {
-            $decls = DB::table('health_declarations')->get();
-            foreach ($decls as $d) {
-                $status = strtoupper((string) ($d->readiness ?? $d->status ?? 'HIJAU'));
-                if (in_array($status, ['MERAH', 'RED', 'UNFIT', 'REJECTED'])) {
-                    $merah++;
-                } elseif (in_array($status, ['KUNING', 'YELLOW', 'PENDING'])) {
-                    $kuning++;
-                } else {
-                    $hijau++;
-                }
+        return response()->json([
+            'total_bookings' => $rows->count(),
+            'total_hikers' => (int) $rows->sum('group_size'),
+            'total_revenue' => (float) $paid->sum('total_amount'),
+            'paid_bookings' => $paid->count(),
+            'by_status' => $rows->groupBy('status')->map->count(),
+            'by_mountain' => $rows->groupBy('mountain_id')->map(fn($g, $id) => [
+                'mountain_id' => $id,
+                'mountain' => $mountains[$id] ?? null,
+                'bookings' => $g->count(),
+                'hikers' => (int) $g->sum('group_size'),
+            ])->values(),
+            'readiness_distribution' => $this->readinessDistribution($rows),
+            'by_month' => $rows->filter(fn($r) => $r->hiking_date)
+                ->groupBy(fn($r) => substr($r->hiking_date, 0, 7))
+                ->map(fn($g) => ['bookings' => $g->count(), 'hikers' => (int) $g->sum('group_size')])
+                ->sortKeys(),
+        ]);
+    }
+
+    /**
+     * Kesiapan pendaki per booking aktif (bukan cancelled), dari status deklarasi kesehatan terbaru:
+     * HIJAU = approved, KUNING = pending atau belum ada deklarasi, MERAH = rejected.
+     */
+    private function readinessDistribution($bookings): array
+    {
+        $dist = ['HIJAU' => 0, 'KUNING' => 0, 'MERAH' => 0];
+        $active = $bookings->filter(fn($b) => ($b->status ?? '') !== 'cancelled');
+        if ($active->isEmpty()) {
+            return $dist;
+        }
+
+        $latest = Schema::hasTable('health_declarations')
+            ? DB::table('health_declarations')->whereIn('booking_id', $active->pluck('id'))
+                ->orderBy('id')->get()->keyBy('booking_id')->map->status
+            : collect();
+
+        foreach ($active as $b) {
+            $status = $latest[$b->id] ?? null;
+            $key = match ($status) {
+                'approved' => 'HIJAU',
+                'rejected' => 'MERAH',
+                default => 'KUNING',
+            };
+            $dist[$key]++;
+        }
+
+        return $dist;
+    }
+
+    public function reportExport(Request $request)
+    {
+        $columns = ['booking_code', 'user_id', 'mountain_id', 'trail_id', 'hiking_date',
+            'duration_days', 'group_size', 'total_amount', 'status', 'payment_status', 'paid_at', 'created_at'];
+        $rows = Schema::hasTable('bookings')
+            ? $this->reportBookingsQuery($request)->orderBy('id')->get()
+            : collect();
+
+        return response()->streamDownload(function () use ($columns, $rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $columns);
+            foreach ($rows as $row) {
+                // Cegah CSV formula injection pada nilai teks.
+                fputcsv($out, array_map(function ($c) use ($row) {
+                    $v = $row->{$c} ?? '';
+                    return is_string($v) && preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v;
+                }, $columns));
+            }
+            fclose($out);
+        }, 'laporan-booking-' . date('Ymd') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Segmen jalur diturunkan dari trail_points yang berurutan (order_no) pada tiap jalur:
+     * satu segmen = dua pos berurutan. Tidak ada tabel trail_segments terpisah.
+     */
+    public function trailSegments(Request $request)
+    {
+        if (!Schema::hasTable('trail_points') || !Schema::hasTable('trails')) {
+            return response()->json([]);
+        }
+
+        $trails = DB::table('trails');
+        if ($request->filled('mountain_id')) {
+            $trails->where('mountain_id', $request->query('mountain_id'));
+        }
+        if ($request->filled('trail_id')) {
+            $trails->where('id', $request->query('trail_id'));
+        }
+        $trails = $trails->get()->keyBy('id');
+        if ($trails->isEmpty()) {
+            return response()->json([]);
+        }
+
+        $points = DB::table('trail_points')
+            ->whereIn('trail_id', $trails->keys())
+            ->orderBy('trail_id')->orderBy('order_no')->orderBy('id')
+            ->get()->groupBy('trail_id');
+
+        $segments = [];
+        foreach ($points as $trailId => $list) {
+            $list = $list->values();
+            for ($i = 0; $i < $list->count() - 1; $i++) {
+                $a = $list[$i];
+                $b = $list[$i + 1];
+                $trail = $trails[$trailId];
+                $segments[] = [
+                    'id' => $trailId . '-' . ($i + 1),
+                    'trail_id' => (int) $trailId,
+                    'mountain_id' => (int) $trail->mountain_id,
+                    'trail_name' => $trail->name,
+                    'order_no' => $i + 1,
+                    'name' => $a->name . ' - ' . $b->name,
+                    'from_point_id' => $a->id,
+                    'from_point' => $a->name,
+                    'to_point_id' => $b->id,
+                    'to_point' => $b->name,
+                    'from_elevation_mdpl' => $a->elevation_mdpl,
+                    'to_elevation_mdpl' => $b->elevation_mdpl,
+                    'elevation_gain_m' => ($a->elevation_mdpl !== null && $b->elevation_mdpl !== null)
+                        ? $b->elevation_mdpl - $a->elevation_mdpl : null,
+                ];
             }
         }
 
-        return response()->json([
-            'total_bookings' => $totalBookings,
-            'paid_bookings' => $paidBookings->count(),
-            'total_revenue' => $totalRevenue,
-            'total_hikers' => $totalHikers,
-            'readiness_distribution' => [
-                'HIJAU' => $hijau,
-                'KUNING' => $kuning,
-                'MERAH' => $merah,
-            ],
-            'age_groups' => [
-                'under_18' => 0,
-                '18_25' => $totalHikers,
-                '26_35' => 0,
-                '36_50' => 0,
-                'over_50' => 0,
-            ],
-        ]);
-    }
-
-    /**
-     * Ekspor laporan dalam format CSV yang valid
-     */
-    public function reportExport(Request $request)
-    {
-        $bookings = Schema::hasTable('bookings') ? DB::table('bookings')->orderByDesc('id')->get() : collect();
-
-        $lines = ["ID,Kode Booking,Status,Jumlah Pendaki,Total Tagihan,Tanggal"];
-        foreach ($bookings as $b) {
-            $f = $this->formatBooking($b);
-            $code = str_replace('"', '""', (string) $f['booking_code']);
-            $status = str_replace('"', '""', (string) $f['status']);
-            $hikers = (int) ($b->group_size ?? $b->hikers ?? 1);
-            $total = (int) $f['total_amount'];
-            $date = (string) ($b->climb_date ?? $b->created_at ?? '');
-            $lines[] = "\"{$f['id']}\",\"{$code}\",\"{$status}\",\"{$hikers}\",\"{$total}\",\"{$date}\"";
-        }
-
-        $csv = implode("\n", $lines) . "\n";
-
-        return response($csv, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="simaksiku-report.csv"',
-        ]);
-    }
-
-    public function saveSettings(Request $request)
-    {
-        if (!Schema::hasTable('system_settings')) {
-            return response()->json($request->all());
-        }
-
-        $existing = DB::table('system_settings')->first();
-        if ($existing) {
-            return $this->genericUpdate('system_settings', $existing->id, $request);
-        }
-
-        return $this->genericStore('system_settings', $request);
+        return response()->json($segments);
     }
 }
