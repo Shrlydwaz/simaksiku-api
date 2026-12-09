@@ -79,7 +79,42 @@ class SimaksiController extends Controller
             return response()->json([]);
         }
 
-        return response()->json(DB::table('mountains')->get());
+        return response()->json(DB::table('mountains')->orderBy('id')->get()->map(fn($m) => $this->mountainCard($m))->values());
+    }
+
+    /** Data kartu beranda: baris gunung + ringkasan jalur, penutupan, dan kondisi terkini. */
+    private function mountainCard($m): array
+    {
+        $card = (array) $m;
+        $today = now()->toDateString();
+        $trails = Schema::hasTable('trails') ? DB::table('trails')->where('mountain_id', $m->id)->get() : collect();
+        $trailIds = $trails->pluck('id');
+
+        $closure = Schema::hasTable('trail_closures') && DB::table('trail_closures')
+            ->where('mountain_id', $m->id)->where('active', true)
+            ->whereDate('start_date', '<=', $today)->whereDate('end_date', '>=', $today)
+            ->whereNull('trail_id')->exists();
+
+        $rank = ['normal' => 0, 'waspada' => 1, 'bahaya' => 2];
+        $severity = 'normal';
+        if (Schema::hasTable('trail_conditions') && $trailIds->isNotEmpty()) {
+            $conds = DB::table('trail_conditions')->whereIn('trail_id', $trailIds)->where('active', true)
+                ->where(fn($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', $today))
+                ->pluck('severity');
+            foreach ($conds as $c) {
+                if (($rank[$c] ?? 0) > $rank[$severity]) {
+                    $severity = $c;
+                }
+            }
+        }
+
+        return $card + [
+            'trail_count' => $trails->count(),
+            'open_trail_count' => $trails->where('status', 'buka')->count(),
+            'daily_quota' => (int) $trails->sum('daily_quota'),
+            'is_closed' => $closure || ($m->status ?? 'buka') !== 'buka',
+            'condition_severity' => $severity,
+        ];
     }
 
     public function mountainShow($id)
@@ -93,7 +128,7 @@ class SimaksiController extends Controller
             return response()->json(['message' => 'Gunung tidak ditemukan.'], 404);
         }
 
-        return response()->json($mountain);
+        return response()->json($this->mountainCard($mountain));
     }
 
     public function trails(Request $request)
