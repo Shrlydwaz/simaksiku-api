@@ -168,4 +168,22 @@ class AdminApiTest extends TestCase
             ->assertJsonPath('0.trail_count', 1)->assertJsonPath('0.condition_severity', 'bahaya')->assertJsonPath('0.is_closed', false);
         $this->getJson("/api/mountains/$m")->assertOk()->assertJsonPath('open_trail_count', 1);
     }
+
+    public function test_summary_always_has_readiness_distribution(): void
+    {
+        $this->actAs('admin');
+        $this->getJson('/api/reports/summary')->assertOk()
+            ->assertJsonPath('readiness_distribution', ['HIJAU' => 0, 'KUNING' => 0, 'MERAH' => 0]);
+
+        $a = DB::table('bookings')->insertGetId(['created_at' => now(), 'updated_at' => now()]);
+        $b = DB::table('bookings')->insertGetId(['created_at' => now(), 'updated_at' => now()]);
+        DB::table('bookings')->insert(['status' => 'cancelled', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('bookings')->insert(['created_at' => now(), 'updated_at' => now()]);
+        DB::table('health_declarations')->insert([
+            ['booking_id' => $a, 'status' => 'approved', 'created_at' => now(), 'updated_at' => now()],
+            ['booking_id' => $b, 'status' => 'rejected', 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $this->getJson('/api/reports/summary')->assertOk()
+            ->assertJsonPath('readiness_distribution', ['HIJAU' => 1, 'KUNING' => 1, 'MERAH' => 1]);
+    }
 }
