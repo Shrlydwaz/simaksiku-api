@@ -14,6 +14,7 @@ Route::get('/mountains/{id}', [SimaksiController::class, 'mountainShow']);
 Route::get('/trails', [SimaksiController::class, 'trails']);
 Route::get('/trails/{id}', [SimaksiController::class, 'trailShow']);
 Route::get('/trail-points', [SimaksiController::class, 'trailPoints']);
+Route::get('/trail-segments', [SimaksiController::class, 'trailSegments']);
 Route::get('/quota', [SimaksiController::class, 'quota']);
 Route::get('/tariff-rules', [SimaksiController::class, 'tariffRules']);
 Route::get('/tariff-components', [SimaksiController::class, 'tariffComponents']);
