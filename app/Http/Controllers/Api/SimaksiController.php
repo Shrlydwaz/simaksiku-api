@@ -581,6 +581,7 @@ class SimaksiController extends Controller
             'by_status' => [],
             'by_mountain' => [],
             'by_month' => [],
+            'readiness_distribution' => ['HIJAU' => 0, 'KUNING' => 0, 'MERAH' => 0],
         ];
         if (!Schema::hasTable('bookings')) {
             return response()->json($empty);
@@ -604,11 +605,42 @@ class SimaksiController extends Controller
                 'bookings' => $g->count(),
                 'hikers' => (int) $g->sum('group_size'),
             ])->values(),
+            'readiness_distribution' => $this->readinessDistribution($rows),
             'by_month' => $rows->filter(fn($r) => $r->hiking_date)
                 ->groupBy(fn($r) => substr($r->hiking_date, 0, 7))
                 ->map(fn($g) => ['bookings' => $g->count(), 'hikers' => (int) $g->sum('group_size')])
                 ->sortKeys(),
         ]);
+    }
+
+    /**
+     * Kesiapan pendaki per booking aktif (bukan cancelled), dari status deklarasi kesehatan terbaru:
+     * HIJAU = approved, KUNING = pending atau belum ada deklarasi, MERAH = rejected.
+     */
+    private function readinessDistribution($bookings): array
+    {
+        $dist = ['HIJAU' => 0, 'KUNING' => 0, 'MERAH' => 0];
+        $active = $bookings->filter(fn($b) => ($b->status ?? '') !== 'cancelled');
+        if ($active->isEmpty()) {
+            return $dist;
+        }
+
+        $latest = Schema::hasTable('health_declarations')
+            ? DB::table('health_declarations')->whereIn('booking_id', $active->pluck('id'))
+                ->orderBy('id')->get()->keyBy('booking_id')->map->status
+            : collect();
+
+        foreach ($active as $b) {
+            $status = $latest[$b->id] ?? null;
+            $key = match ($status) {
+                'approved' => 'HIJAU',
+                'rejected' => 'MERAH',
+                default => 'KUNING',
+            };
+            $dist[$key]++;
+        }
+
+        return $dist;
     }
 
     public function reportExport(Request $request)
