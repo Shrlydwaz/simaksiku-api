@@ -332,7 +332,16 @@ class SimaksiController extends Controller
             $query->where('trail_id', $request->query('trail_id'));
         }
 
-        return response()->json($query->get());
+        $list = $query->get()->map(function ($item) {
+            $arr = (array) $item;
+            $weather = $arr['weather_status'] ?? $arr['weather'] ?? $arr['condition'] ?? $arr['status'] ?? 'cerah_berawan';
+            $arr['weather_status'] = (string) $weather;
+            $arr['status'] = (string) ($arr['status'] ?? $weather);
+            $arr['severity'] = (string) ($arr['severity'] ?? $arr['level'] ?? 'normal');
+            return $arr;
+        });
+
+        return response()->json($list);
     }
 
     public function quota(Request $request)
