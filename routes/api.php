@@ -50,6 +50,22 @@ Route::get('/settings', function () {
     return response()->json($row ? array_merge($defaults, (array) $row) : $defaults);
 });
 
+Route::get('/bookings/share/{code}', function ($code) {
+    $query = DB::table('bookings');
+    if (Schema::hasColumn('bookings', 'booking_code')) {
+        $query->where('booking_code', $code);
+    } elseif (Schema::hasColumn('bookings', 'code')) {
+        $query->where('code', $code);
+    }
+    $booking = $query->first();
+
+    if (!$booking) {
+        return response()->json(['message' => 'Booking not found'], 404);
+    }
+
+    return response()->json(['data' => $booking]);
+});
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [SimaksiController::class, 'me']);
 
