@@ -448,7 +448,7 @@ class SimaksiController extends Controller
     }
 
     /**
-     * Normalisasi respons booking agar RpNaN, kode transaksi kosong, dan badgeClass tidak error
+     * Normalisasi respons booking agar RpNaN, jadwal kosong, dan badge status tidak error
      */
     private function formatBooking($booking)
     {
@@ -458,13 +458,17 @@ class SimaksiController extends Controller
         $code = $arr['booking_code'] ?? $arr['code'] ?? ('SMK-' . date('ymd') . '-' . str_pad((string) $id, 5, '0', STR_PAD_LEFT));
         $va = $arr['va_number'] ?? $arr['virtual_account'] ?? $arr['payment_code'] ?? $arr['transaction_code'] ?? ('8808' . str_pad((string) $id, 12, '0', STR_PAD_LEFT));
 
-        $rawTotal = $arr['total_amount'] ?? $arr['total'] ?? $arr['grand_total'] ?? $arr['amount'] ?? 0;
+        $rawTotal = $arr['total_amount'] ?? $arr['total_price'] ?? $arr['total'] ?? $arr['grand_total'] ?? $arr['total_fee'] ?? $arr['fee_total'] ?? $arr['price'] ?? $arr['amount'] ?? 0;
         $total = (int) round((float) $rawTotal);
         if ($total <= 0) {
-            $hikers = max(1, (int) ($arr['group_size'] ?? $arr['hikers'] ?? 1));
+            $hikers = max(1, (int) ($arr['group_size'] ?? $arr['hikers'] ?? $arr['hiker_count'] ?? 1));
             $days = max(1, (int) ($arr['duration_days'] ?? $arr['days'] ?? 1));
             $total = 15000 * $hikers * $days;
         }
+
+        $startDate = $arr['start_date'] ?? $arr['hike_date'] ?? $arr['climb_date'] ?? $arr['departure_date'] ?? $arr['checkin_date'] ?? $arr['booking_date'] ?? null;
+        $days = max(1, (int) ($arr['duration_days'] ?? $arr['days'] ?? 1));
+        $endDate = $arr['end_date'] ?? $arr['return_date'] ?? $arr['checkout_date'] ?? ($startDate ? date('Y-m-d', strtotime($startDate . ' +' . max(0, $days - 1) . ' days')) : null);
 
         $rawStatus = strtolower(trim((string) ($arr['status'] ?? 'pending_payment')));
         $statusMap = [
@@ -488,10 +492,26 @@ class SimaksiController extends Controller
         $arr['booking_code'] = $code;
         $arr['code'] = $code;
         $arr['status'] = $normalizedStatus;
+
         $arr['total'] = $total;
         $arr['total_amount'] = $total;
+        $arr['total_price'] = $total;
         $arr['grand_total'] = $total;
+        $arr['total_fee'] = $total;
+        $arr['price'] = $total;
         $arr['amount'] = $total;
+
+        if ($startDate) {
+            $arr['start_date'] = $startDate;
+            $arr['hike_date'] = $startDate;
+            $arr['climb_date'] = $startDate;
+            $arr['departure_date'] = $startDate;
+        }
+        if ($endDate) {
+            $arr['end_date'] = $endDate;
+            $arr['return_date'] = $endDate;
+        }
+
         $arr['va_number'] = $va;
         $arr['virtual_account'] = $va;
         $arr['transaction_code'] = $va;
