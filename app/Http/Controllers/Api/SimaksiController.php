@@ -336,6 +336,11 @@ class SimaksiController extends Controller
             $arr = (array) $item;
             $weather = $arr['weather_status'] ?? $arr['weather'] ?? $arr['condition'] ?? $arr['status'] ?? 'cerah_berawan';
             $arr['weather_status'] = (string) $weather;
+            $arr['trail_surface'] = (string) ($arr['trail_surface'] ?? $arr['surface'] ?? 'tanah_padat');
+            $arr['visibility'] = (string) ($arr['visibility'] ?? 'baik');
+            $arr['water_availability'] = (string) ($arr['water_availability'] ?? 'tersedia');
+            $arr['wind_condition'] = (string) ($arr['wind_condition'] ?? 'normal');
+            $arr['condition_type'] = (string) ($arr['condition_type'] ?? 'normal');
             $arr['status'] = (string) ($arr['status'] ?? $weather);
             $arr['severity'] = (string) ($arr['severity'] ?? $arr['level'] ?? 'normal');
             return $arr;
@@ -617,6 +622,9 @@ class SimaksiController extends Controller
         $booking = DB::table('bookings')->where('id', $id)->first();
         if (!$booking && Schema::hasColumn('bookings', 'booking_code')) {
             $booking = DB::table('bookings')->where('booking_code', $id)->first();
+        }
+        if (!$booking && Schema::hasColumn('bookings', 'code')) {
+            $booking = DB::table('bookings')->where('code', $id)->first();
         }
         if (!$booking) {
             return response()->json(['message' => 'Booking tidak ditemukan.'], 404);
